@@ -108,10 +108,10 @@ index 7466b8f..ebfdbdb 100644
  };
 diff --git a/target/linux/mediatek/patches-6.18/332-mtd-spinand-esmt-add-support-for-F50L2G41LB.patch b/target/linux/mediatek/patches-6.18/332-mtd-spinand-esmt-add-support-for-F50L2G41LB.patch
 new file mode 100644
-index 0000000..67b4854
+index 0000000..d8f72ce
 --- /dev/null
 +++ b/target/linux/mediatek/patches-6.18/332-mtd-spinand-esmt-add-support-for-F50L2G41LB.patch
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,47 @@
 +Subject: [PATCH] mtd: spinand: esmt: add support for F50L2G41LB
 +
 +ESMT F50L2G41LB is a 2Gbit SPI-NAND with two 1Gbit dies sharing a
@@ -120,11 +120,10 @@ index 0000000..67b4854
 +
 +--- a/drivers/mtd/nand/spi/esmt.c
 ++++ b/drivers/mtd/nand/spi/esmt.c
-+@@ -183,7 +183,32 @@
-+ 	.info = f50l1g41lb_fact_otp_info,
++@@ -185,6 +185,20 @@
 + 	.read = spinand_fact_otp_read,
 + };
-+-
++ 
 ++static int f50l2g41lb_select_target(struct spinand_device *spinand,
 ++				    unsigned int target)
 ++{
@@ -139,7 +138,13 @@ index 0000000..67b4854
 ++	return spi_mem_exec_op(spinand->spimem, &op);
 ++}
 ++
-++
++ 
++ static const struct spinand_info esmt_8c_spinand_table[] = {
++ 	SPINAND_INFO("F50L1G41LC",
++@@ -198,6 +212,17 @@
++ 		     SPINAND_ECCINFO(&f50l1g41lb_ooblayout, NULL)),
++ };
++ 
 ++	SPINAND_INFO("F50L2G41LB",
 ++		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_ADDR, 0x0a, 0x7f,
 ++				0x7f, 0x7f),
