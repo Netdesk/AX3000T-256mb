@@ -1,0 +1,156 @@
+diff --git a/package/boot/uboot-mediatek/patches/113-mtd-spinand-esmt-add-support-for-F50L2G41LB.patch b/package/boot/uboot-mediatek/patches/113-mtd-spinand-esmt-add-support-for-F50L2G41LB.patch
+new file mode 100644
+index 0000000..c34e774
+--- /dev/null
++++ b/package/boot/uboot-mediatek/patches/113-mtd-spinand-esmt-add-support-for-F50L2G41LB.patch
+@@ -0,0 +1,47 @@
++Subject: [PATCH] mtd: spinand: esmt: add support for F50L2G41LB
++
++ESMT F50L2G41LB is a 2Gbit SPI-NAND with two 1Gbit dies sharing a
++single chip-select. Report ntargets = 2 and implement
++->select_target() using the Winbond-compatible 0xc2 command.
++
++--- a/drivers/mtd/nand/spi/esmt.c
+++++ b/drivers/mtd/nand/spi/esmt.c
++@@ -189,6 +189,20 @@
++ 	.info = f50l1g41lb_fact_otp_info,
++ 	.read = spinand_fact_otp_read,
++ };
+++static int f50l2g41lb_select_target(struct spinand_device *spinand,
+++				    unsigned int target)
+++{
+++	struct spi_mem_op op = SPI_MEM_OP(SPI_MEM_OP_CMD(0xc2, 1),
+++					  SPI_MEM_OP_NO_ADDR,
+++					  SPI_MEM_OP_NO_DUMMY,
+++					  SPI_MEM_OP_DATA_OUT(1,
+++							spinand->scratchbuf,
+++							1));
+++
+++	*spinand->scratchbuf = target;
+++	return spi_mem_exec_op(spinand->slave, &op);
+++}
+++
++ 
++ static const struct spinand_info esmt_8c_spinand_table[] = {
++ 	SPINAND_INFO("F50L1G41LC",
++@@ -202,6 +216,17 @@
++ 		     SPINAND_ECCINFO(&f50l1g41lb_ooblayout, NULL)),
++ };
++ 
+++	SPINAND_INFO("F50L2G41LB",
+++		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_ADDR, 0x0a, 0x7f,
+++				0x7f, 0x7f),
+++		     NAND_MEMORG(1, 2048, 64, 64, 1024, 20, 1, 1, 2),
+++		     NAND_ECCREQ(1, 512),
+++		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants,
+++					      &write_cache_variants,
+++					      &update_cache_variants),
+++		     0,
+++		     SPINAND_ECCINFO(&f50l1g41lb_ooblayout, NULL),
+++		     SPINAND_SELECT_TARGET(f50l2g41lb_select_target)),
++ static const struct spinand_info esmt_c8_spinand_table[] = {
++ 	SPINAND_INFO("F50L1G41LB",
++ 		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_ADDR, 0x01, 0x7f,
+diff --git a/package/boot/uboot-mediatek/patches/440-add-xiaomi_mi-router-ax3000t.patch b/package/boot/uboot-mediatek/patches/440-add-xiaomi_mi-router-ax3000t.patch
+index f9f990e..c0ec836 100644
+--- a/package/boot/uboot-mediatek/patches/440-add-xiaomi_mi-router-ax3000t.patch
++++ b/package/boot/uboot-mediatek/patches/440-add-xiaomi_mi-router-ax3000t.patch
+@@ -289,12 +289,12 @@
+ +
+ +			partition@600000 {
+ +				label = "ubi";
+-+				reg = <0x600000 0x7000000>;
+++				reg = <0x600000 0xf000000>;
+ +			};
+ +
+-+			partition@7600000 {
+++			partition@f600000 {
+ +				label = "KF";
+-+				reg = <0x7600000 0x40000>;
+++				reg = <0xf600000 0x40000>;
+ +			};
+ +		};
+ +	};
+diff --git a/target/linux/mediatek/dts/mt7981b-xiaomi-mi-router-ax3000t-ubootmod.dts b/target/linux/mediatek/dts/mt7981b-xiaomi-mi-router-ax3000t-ubootmod.dts
+index 7466b8f..ebfdbdb 100644
+--- a/target/linux/mediatek/dts/mt7981b-xiaomi-mi-router-ax3000t-ubootmod.dts
++++ b/target/linux/mediatek/dts/mt7981b-xiaomi-mi-router-ax3000t-ubootmod.dts
+@@ -14,15 +14,23 @@
+ };
+ 
+ &partitions {
++	/delete-node/ partition@7600000;
++
+ 	partition@600000 {
+ 		label = "ubi";
+-		reg = <0x600000 0x7000000>;
+-				compatible = "linux,ubi";
++		reg = <0x600000 0xf000000>;
++		compatible = "linux,ubi";
++
++		volumes {
++			ubi_rootdisk: ubi-volume-fit {
++				volname = "fit";
++			};
++		};
++	};
+ 
+-				volumes {
+-					ubi_rootdisk: ubi-volume-fit {
+-						volname = "fit";
+-					};
+-				};
++	partition@f600000 {
++		label = "KF";
++		reg = <0xf600000 0x40000>;
++		read-only;
+ 	};
+ };
+diff --git a/target/linux/mediatek/patches-6.18/332-mtd-spinand-esmt-add-support-for-F50L2G41LB.patch b/target/linux/mediatek/patches-6.18/332-mtd-spinand-esmt-add-support-for-F50L2G41LB.patch
+new file mode 100644
+index 0000000..67b4854
+--- /dev/null
++++ b/target/linux/mediatek/patches-6.18/332-mtd-spinand-esmt-add-support-for-F50L2G41LB.patch
+@@ -0,0 +1,42 @@
++Subject: [PATCH] mtd: spinand: esmt: add support for F50L2G41LB
++
++ESMT F50L2G41LB is a 2Gbit SPI-NAND with two 1Gbit dies sharing a
++single chip-select. Report ntargets = 2 and implement
++->select_target() using the Winbond-compatible 0xc2 command.
++
++--- a/drivers/mtd/nand/spi/esmt.c
+++++ b/drivers/mtd/nand/spi/esmt.c
++@@ -183,7 +183,32 @@
++ 	.info = f50l1g41lb_fact_otp_info,
++ 	.read = spinand_fact_otp_read,
++ };
++-
+++static int f50l2g41lb_select_target(struct spinand_device *spinand,
+++				    unsigned int target)
+++{
+++	struct spi_mem_op op = SPI_MEM_OP(SPI_MEM_OP_CMD(0xc2, 1),
+++					  SPI_MEM_OP_NO_ADDR,
+++					  SPI_MEM_OP_NO_DUMMY,
+++					  SPI_MEM_OP_DATA_OUT(1,
+++							spinand->scratchbuf,
+++							1));
+++
+++	*spinand->scratchbuf = target;
+++	return spi_mem_exec_op(spinand->spimem, &op);
+++}
+++
+++
+++	SPINAND_INFO("F50L2G41LB",
+++		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_ADDR, 0x0a, 0x7f,
+++				0x7f, 0x7f),
+++		     NAND_MEMORG(1, 2048, 64, 64, 1024, 20, 1, 1, 2),
+++		     NAND_ECCREQ(1, 512),
+++		     SPINAND_INFO_OP_VARIANTS(&read_cache_variants,
+++					      &write_cache_variants,
+++					      &update_cache_variants),
+++		     0,
+++		     SPINAND_ECCINFO(&f50l1g41lb_ooblayout, NULL),
+++		     SPINAND_SELECT_TARGET(f50l2g41lb_select_target)),
++ static const struct spinand_info esmt_c8_spinand_table[] = {
++ 	SPINAND_INFO("F50L1G41LB",
++ 		     SPINAND_ID(SPINAND_READID_METHOD_OPCODE_ADDR, 0x01, 0x7f,
