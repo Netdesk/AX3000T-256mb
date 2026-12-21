@@ -2,25 +2,33 @@ name: Build ImmortalWrt for AX3000T (256MiB NAND)
 
 on:
   workflow_dispatch:
+    inputs:
+      branch:
+        description: 'immortalwrt 分支'
+        required: false
+        default: 'master'
   push:
-    branches: [ master, main ]
-    paths-ignore:
-      - 'README.md'
-      - '*.md'
+    branches: [ main, master ]
+    paths:
+      - 'ci/**'
+      - 'seeds/**'
+      - '.github/workflows/**'
 
 concurrency:
   group: ax3000t-256m-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  SRC: src
+  PATCH: ci/immortalwrt-ax3000t-ubootmod-256m.patch
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
+      - name: Checkout build kit
+        uses: actions/checkout@v5
 
       - name: Free disk space
         run: |
@@ -37,53 +45,69 @@ jobs:
             libssl-dev python3 python3-dev python3-setuptools rsync swig \
             unzip zlib1g-dev file wget time xsltproc ccache
 
-      - name: Apply 256MiB NAND patch
+      - name: Clone ImmortalWrt source
         run: |
-          P=ci/immortalwrt-ax3000t-ubootmod-256m.patch
+          BRANCH="${{ github.event.inputs.branch || 'master' }}"
+          git clone --depth 1 -b "$BRANCH" \
+            https://github.com/immortalwrt/immortalwrt.git "$SRC"
+          cd "$SRC"
+          git log -1 --oneline
+
+      - name: Apply 256MiB NAND patch
+        working-directory: ${{ env.SRC }}
+        run: |
+          P="$GITHUB_WORKSPACE/$PATCH"
           if git apply --check "$P"; then
             git apply "$P"
-            echo "patch applied"
+            echo "::notice::patch applied cleanly"
+          elif git apply --check --reverse "$P"; then
+            echo "::notice::patch already present in tree"
           else
-            echo "::warning::patch already applied or context changed"
-            git apply --check --reverse "$P" && echo "already applied, continue"
+            echo "::error::补丁无法应用，上游可能已变动，需要重新生成补丁"
+            exit 1
           fi
-          git status --short
+          git --no-pager diff --stat
 
       - name: Update and install feeds
+        working-directory: ${{ env.SRC }}
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
       - name: Configure target
+        working-directory: ${{ env.SRC }}
         run: |
-          cp seeds/ax3000t_256m.config .config
+          cp "$GITHUB_WORKSPACE/seeds/ax3000t_256m.config" .config
           make defconfig
-          echo "--- resolved target/device ---"
-          grep -E '^(CONFIG_TARGET_mediatek|CONFIG_TARGET_mediatek_filogic|CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi)' .config
+          echo "--- resolved ---"
+          grep -E '^(CONFIG_TARGET_mediatek|CONFIG_TARGET_mediatek_filogic|CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi|CONFIG_TARGET_ROOTFS_INITRAMFS)' .config
           grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_xiaomi_mi-router-ax3000t-ubootmod=y' .config \
-            || { echo "::error::device symbol not enabled"; exit 1; }
+            || { echo "::error::设备未被选中，seeds 配置需要调整"; exit 1; }
+          grep -q 'reg = <0x600000 0xf000000>' target/linux/mediatek/dts/mt7981b-xiaomi-mi-router-ax3000t-ubootmod.dts \
+            || { echo "::error::256MiB 分区布局未生效"; exit 1; }
 
       - name: Download package sources
+        working-directory: ${{ env.SRC }}
         run: make -j8 download || make -j1 download
 
       - name: Build firmware
-        run: make -j$(nproc) V=s 2>&1 | tee build.log
+        working-directory: ${{ env.SRC }}
+        run: make -j$(nproc) V=s 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
 
-      - name: Verify image layout (256MiB)
+      - name: Collect and verify artifacts
         run: |
-          ls -l bin/targets/mediatek/filogic/
-          grep -q '0xf000000' target/linux/mediatek/dts/mt7981b-xiaomi-mi-router-ax3000t-ubootmod.dts \
-            || { echo "::error::patch not in tree"; exit 1; }
-          grep -q 'nmbm' .config && echo "WARNING: NMBM enabled in kernel config" || true
-
-      - name: Checksums
-        run: cd bin/targets/mediatek/filogic && sha256sum * > sha256sums.txt && cat sha256sums.txt
+          OUT="$SRC/bin/targets/mediatek/filogic"
+          ls -lh "$OUT"
+          for f in preloader.bin bl31-uboot.fip initramfs-recovery.itb squashfs-sysupgrade.itb; do
+            ls "$OUT"/*"$f" >/dev/null 2>&1 || echo "::warning::缺少 $f"
+          done
+          ( cd "$OUT" && sha256sum * > sha256sums.txt && cat sha256sums.txt )
 
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         with:
           name: immortalwrt-ax3000t-256m
-          path: bin/targets/mediatek/filogic/
+          path: src/bin/targets/mediatek/filogic/
           if-no-files-found: error
           retention-days: 30
 
@@ -93,5 +117,5 @@ jobs:
         with:
           name: build-log
           path: build.log
+          if-no-files-found: ignore
           retention-days: 7
-
