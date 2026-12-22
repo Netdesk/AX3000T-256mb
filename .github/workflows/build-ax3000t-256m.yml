@@ -150,23 +150,32 @@ jobs:
           make -j$(nproc) V=s 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
           df -h / | tail -1
 
-      - name: Collect and verify artifacts
+      - name: Collect artifacts
         run: |
           OUT="$SRC/bin/targets/mediatek/filogic"
-          ls -lh "$OUT" || { echo "::error::产物目录不存在"; exit 1; }
-          for f in preloader.bin bl31-uboot.fip initramfs-recovery.itb squashfs-sysupgrade.itb; do
-            ls "$OUT"/*"$f" >/dev/null 2>&1 || echo "::warning::缺少 $f"
-          done
-          ls "$OUT"/*preloader.bin >/dev/null 2>&1 || { echo "::error::没有生成任何刷机文件"; exit 1; }
-          ( cd "$OUT" && sha256sum * > sha256sums.txt && cat sha256sums.txt )
+          echo "OUT=$OUT"
+          ls -lh "$OUT" || echo "::warning::产物目录为空或不存在"
+          # 注意：OUT 里有 packages/ 子目录，绝不能用 sha256sum *（会因 "Is a directory" 退出 1）
+          ( cd "$OUT" 2>/dev/null && find . -maxdepth 1 -type f ! -name sha256sums.txt -print0 \
+              | xargs -0 -r sha256sum > sha256sums.txt && cat sha256sums.txt ) || true
 
       - name: Upload firmware
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: immortalwrt-ax3000t-256m
           path: src/bin/targets/mediatek/filogic/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
+
+      - name: Verify required artifacts
+        run: |
+          OUT="$SRC/bin/targets/mediatek/filogic"
+          MISSING=0
+          for f in preloader.bin bl31-uboot.fip initramfs-recovery.itb initramfs-factory.ubi squashfs-sysupgrade.itb; do
+            if ls "$OUT"/*"$f" >/dev/null 2>&1; then echo "OK   $f"; else echo "::error::缺少 $f"; MISSING=$((MISSING+1)); fi
+          done
+          [ "$MISSING" -eq 0 ] || { ls -lh "$OUT"; exit 1; }
 
       - name: Diagnose failure in run Summary
         if: failure()
